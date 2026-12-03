@@ -4,10 +4,9 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Printing::{
     ClosePrinter, EndDocPrinter, EndPagePrinter, OpenPrinterW, StartDocPrinterW, StartPagePrinter,
-    WritePrinter, DOC_INFO_1W, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
+    WritePrinter, DOC_INFO_1W, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW, PRINTER_HANDLE,
 };
 
 /// PWSTR local: mismo layout que el PWSTR del crate windows
@@ -33,7 +32,7 @@ pub fn send(conn: &Connection, bytes: &[u8]) -> Result<()> {
         .encode_wide()
         .collect::<Vec<_>>()
         .into();
-    let mut handle: HANDLE = HANDLE::default();
+    let mut handle = PRINTER_HANDLE::default();
 
     let defaults = PRINTER_DEFAULTSW {
         pDatatype: unsafe { std::mem::transmute_copy(&Pwstr(std::ptr::null_mut())) },

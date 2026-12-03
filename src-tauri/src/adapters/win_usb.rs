@@ -69,7 +69,7 @@ pub fn send(conn: &Connection, bytes: &[u8]) -> Result<()> {
             None,
             OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
-            HANDLE::default(),
+            None,
         )
     }
     .map_err(|e| anyhow!("no se pudo abrir el dispositivo USB: {e:?}"))?;
