@@ -98,7 +98,7 @@ jobs:
       # `TAURI_SIGNING_PRIVATE_KEY` firma los artefactos del updater (minisign). La llave
       # pública vive en tauri.conf.json (`plugins.updater.pubkey`): si falta el secret, el
       # bridge NO podrá actualizarse solo (el build sale igual, sin firma).
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
