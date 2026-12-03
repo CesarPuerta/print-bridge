@@ -23,7 +23,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # HTTP server
-axum = "0.7"
+axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.5", features = ["cors", "limit"] }
 
@@ -31,7 +31,7 @@ tower-http = { version = "0.5", features = ["cors", "limit"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Hostname
-gethostname = "0.4"
+gethostname = "1"
 
 # Adapters
 rusb = { version = "0.9", features = ["vendored"] }  # Compila libusb desde fuente (estático, sin dep de Homebrew)
