@@ -95,9 +95,14 @@ jobs:
         run: npm ci
 
       # Build + firma + crea/actualiza el Release + sube los bundles.
+      # `TAURI_SIGNING_PRIVATE_KEY` firma los artefactos del updater (minisign). La llave
+      # pública vive en tauri.conf.json (`plugins.updater.pubkey`): si falta el secret, el
+      # bridge NO podrá actualizarse solo (el build sale igual, sin firma).
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ steps.release.outputs.tag }}
           releaseName: 'Cegel Print Bridge ${{ steps.release.outputs.tag }}'
@@ -119,18 +124,6 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
-      # Elimina artefactos innecesarios del release (.app.tar.gz + latest.json del updater)
-      - name: Clean up release artifacts
-        if: matrix.platform == 'macos-latest'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ steps.release.outputs.tag }}"
-          for asset in $(gh release view "$TAG" --repo ${{ github.repository }} --json assets -q '.assets[].name'); do
-            case "$asset" in
-              *.app.tar.gz|latest.json)
-                echo "🗑️  Eliminando $asset"
-                gh release delete-asset "$TAG" "$asset" --repo ${{ github.repository }} -y || true
-                ;;
-            esac
-          done
+      # NOTA: NO se borra `latest.json` ni los `.app.tar.gz` / `.zip` + `.sig`.
+      # Son el manifiesto y los paquetes que consume el updater de Tauri: sin ellos el
+      # bridge no puede actualizarse solo y cada local tendría que instalar a mano.

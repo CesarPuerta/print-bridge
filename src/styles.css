@@ -1,227 +1,446 @@
+/* Cegel Print Bridge — hoja única, mobile-first.
+ *
+ * La ventana de la app mide 480×560 (y en Windows puede quedar más baja por el escalado
+ * de pantalla), así que el objetivo es: TODO visible sin scroll en el caso normal, sin
+ * desbordes horizontales a 320 px y con objetivos táctiles de al menos 44 px.
+ */
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --surface-2: #16233a;
+  --border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --accent: #22d3ee;
+  --ok: #22c55e;
+  --danger: #f87171;
+  --radius: 10px;
+  --tap: 44px;
+}
+
 * {
   box-sizing: border-box;
 }
+
+/* El atributo `hidden` debe ganarle a `display: inline-flex` de `.btn`: sin esto el botón
+ * «Actualizar» aparecía siempre, aunque no hubiera actualización. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+  padding: 0.75rem 0.75rem 1rem;
+  max-width: 640px;
+  margin: 0 auto;
+  overflow-x: hidden;
+}
+
+h1,
+h2 {
   margin: 0;
-  padding: 1.5rem;
-  background: #0f172a;
-  color: #e2e8f0;
+  font-size: 1rem;
+  line-height: 1.25;
 }
+
 h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.25rem;
+  font-size: 1.05rem;
 }
+
 .muted {
-  color: #94a3b8;
+  color: var(--muted);
 }
+
 .small {
+  font-size: 0.78rem;
+}
+
+/* ── Encabezado con estado ─────────────────────────────────────────────── */
+.app-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.app-header__titles {
+  min-width: 0;
+}
+
+.app-header__titles p {
+  margin: 0.15rem 0 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot--on {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+.dot--off {
+  background: var(--danger);
+}
+
+/* ── Tarjetas ──────────────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.7rem 0.75rem;
+  margin: 0 0 0.6rem;
+}
+
+.card--accent {
+  border-color: var(--accent);
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.badge {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.empty {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
   font-size: 0.8rem;
 }
 
-.card {
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  padding: 1rem;
-  margin: 1rem 0;
-}
-.row {
+/* ── Filas de detalles ─────────────────────────────────────────────────── */
+.details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0;
-  border-bottom: 1px solid #334155;
 }
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
 .row:last-child {
   border-bottom: none;
 }
+
 .label {
-  min-width: 110px;
-  color: #94a3b8;
+  color: var(--muted);
+  min-width: 88px;
+  flex-shrink: 0;
+}
+
+code {
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  /* Un ObjectId de 24 caracteres rompía la tarjeta y sacaba scroll horizontal a 320 px. */
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  min-width: 0;
+}
+
+/* ── Botones (44 px de alto mínimo: se usa con el dedo y con guantes) ──── */
+.btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: var(--surface-2);
+  color: var(--text);
+  min-height: var(--tap);
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn--block {
+  display: flex;
+  width: 100%;
+}
+
+.btn--primary {
+  background: var(--primary);
+  color: #fff;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.btn--danger-ghost {
+  background: transparent;
+  border-color: #7f1d1d;
+  color: var(--danger);
+}
+
+.btn--danger-ghost:hover:not(:disabled) {
+  background: #450a0a;
+}
+
+/* ── Código de vinculación ─────────────────────────────────────────────── */
+.code-display {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.2rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  margin: 0.45rem 0;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  background: var(--bg);
+  border-radius: 8px;
+  user-select: all;
+  cursor: pointer;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.8rem;
+  text-align: center;
+  min-height: 1.1em;
+  margin: 0 0 0.4rem;
+}
+
+.error:empty {
+  display: none;
+}
+
+/* ── Impresoras ────────────────────────────────────────────────────────── */
+.printer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.printer-list:empty {
+  margin: 0;
+}
+
+.printer-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  flex-wrap: wrap;
+}
+
+.printer-item--online {
+  border-left-color: var(--ok);
+}
+
+.printer-item__main {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.printer-item__name {
+  display: block;
   font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
+
+.printer-item__meta {
+  color: var(--muted);
+  font-size: 0.72rem;
 }
-.dot--on {
-  background: #22c55e;
-  box-shadow: 0 0 8px #22c55e;
+
+.printer-item__actions {
+  display: flex;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
-.dot--off {
-  background: #ef4444;
+
+.printer-item__actions .btn {
+  min-height: 40px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* Botón compacto: vive en la cabecera de una tarjeta, no ocupa una fila entera. */
+.btn--compact {
+  min-height: 34px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.row-inline {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.row-inline .btn {
+  flex: 1 1 auto;
+}
+
+/* Los mensajes vacíos no deben ocupar espacio: la ventana mide 560 px de alto. */
+#update-msg:empty,
+#printer-msg:empty,
+#pairing-help:empty {
+  display: none;
+}
+
+.config-form-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  background: var(--bg);
+  border-radius: 8px;
+  margin-top: 0.4rem;
+  align-items: center;
+}
+
+.config-name-input,
+.config-pin-select {
+  background: var(--surface);
+  border: 1px solid #475569;
+  color: var(--text);
+  padding: 0.45rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  min-height: 40px;
+}
+
+.config-name-input {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.config-name-input:focus,
+.config-pin-select:focus {
+  outline: none;
+  border-color: var(--primary);
 }
 
 .actions {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-button {
-  background: #2563eb;
-  color: white;
-  border: none;
-  padding: 0.6rem 1rem;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-button:hover {
-  background: #1d4ed8;
-}
-code {
-  background: #0f172a;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 0.8rem;
+  gap: 0.4rem;
+  margin: 0.2rem 0 0.6rem;
 }
 
-.pairing {
+footer {
   text-align: center;
-}
-.code-display {
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: 0.25rem;
-  font-variant-numeric: tabular-nums;
-  margin: 0.5rem 0;
-  color: #22d3ee;
-  word-break: break-all;
-  overflow-wrap: anywhere;
-  line-height: 1.6;
-  padding: 0.5rem;
-  background: #0f172a;
-  border-radius: 6px;
-  user-select: all;
-  cursor: pointer;
-}
-.danger {
-  background: #b91c1c;
-}
-.danger:hover {
-  background: #991b1b;
-}
-.error {
-  color: #f87171;
-  text-align: center;
-  font-size: 0.85rem;
-  min-height: 1.2em;
-}
-
-/* Printers */
-.printers h2 {
-  font-size: 1rem;
-  margin: 0 0 0.75rem;
-}
-.printer-list {
-  margin-top: 0.75rem;
-}
-.printer-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid #334155;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-}
-.printer-item > div:first-child {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.printer-item--online {
-  border-left: 3px solid #22c55e;
-  padding-left: 0.5rem;
-}
-.printer-item__actions {
-  display: flex;
-  gap: 0.2rem;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.printer-item__actions button {
-  padding: 3px 7px;
   font-size: 0.7rem;
-}
-.printer-item small {
-  display: block;
-  font-size: 0.75rem;
-  margin-top: 2px;
-}
-.config-printer {
-  background: #14b8a6;
-  color: #fff;
-  border: none;
-  padding: 4px 12px;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.config-printer:hover {
-  background: #0d9488;
+  padding-bottom: 0.25rem;
 }
 
-.config-form-inline {
-  display: flex;
-  gap: 0.35rem;
-  padding: 0.5rem;
-  background: #0f172a;
-  border-radius: 8px;
-  margin-top: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
+/* En pantallas angostas el pie sobra: la app mide 560 px de alto y hay que caber. */
+@media (max-width: 359px) {
+  footer {
+    display: none;
+  }
+  .printer-item__actions .btn {
+    padding: 0.3rem 0.45rem;
+  }
 }
 
-.config-name-input {
-  flex: 1;
-  min-width: 100px;
-  background: #1e293b;
-  border: 1px solid #475569;
-  color: #e2e8f0;
-  padding: 0.4rem 0.5rem;
-  border-radius: 6px;
-  font-size: 0.8rem;
-}
-
-.config-name-input:focus {
-  outline: none;
-  border-color: #2563eb;
-}
-
-.config-pin-select {
-  background: #1e293b;
-  border: 1px solid #475569;
-  color: #e2e8f0;
-  padding: 0.4rem 0.4rem;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.config-pin-select:focus {
-  outline: none;
-  border-color: #2563eb;
-}
-
-.test-usb {
-  background: #6366f1;
-  color: #fff;
-  border: none;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.test-usb:hover {
-  background: #4f46e5;
+/* ── Pantallas muy bajas (portátiles con escalado 125-150 %) ───────────── */
+@media (max-height: 640px) {
+  body {
+    padding: 0.5rem 0.6rem 0.6rem;
+  }
+  .card {
+    padding: 0.55rem 0.6rem;
+    margin-bottom: 0.45rem;
+  }
+  .btn {
+    min-height: 40px;
+  }
+  footer {
+    display: none;
+  }
 }

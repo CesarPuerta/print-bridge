@@ -10,13 +10,38 @@ use crate::config::{self, BridgeConfig};
 use crate::server::printer_connection_to_types;
 use crate::types::Connection;
 use base64::{engine::general_purpose, Engine};
+use rust_socketio::asynchronous::{Client as SocketClient, ClientBuilder};
+use rust_socketio::Payload;
 use serde::Deserialize;
+use std::sync::OnceLock;
 use std::time::Duration;
 
-/// Latido de la cola: 1 s reduce la espera del papel a ~1 s sin inundar el API.
-const POLL_INTERVAL: Duration = Duration::from_secs(1);
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const ACK_ATTEMPTS: u32 = 3;
+
+/// Con el canal `/device` conectado, la cola se reconcilia por HTTP solo de vez en cuando:
+/// los trabajos llegan por evento (~0,1 s) y este poll es la red de seguridad para el caso
+/// raro de un evento perdido durante una reconexión.
+const RECONCILE_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Sin canal (proxy que bloquea WebSocket, red del local, servidor viejo): se pregunta
+/// cada 10 s. Antes era 1 s = ~86.400 peticiones al día por equipo.
+const FALLBACK_POLL_INTERVAL: Duration = Duration::from_secs(10);
+/// Espera antes de reintentar abrir el canal.
+const CHANNEL_RETRY_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Un único cliente HTTP para todo el proceso: reutiliza la conexión TLS.
+/// Antes se creaba uno nuevo en cada poll (handshake TLS completo cada segundo).
+fn http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(REQUEST_TIMEOUT)
+            .use_rustls_tls()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
 
 #[derive(Deserialize)]
 struct Envelope<T> {
@@ -39,14 +64,131 @@ fn api_url(cfg: &BridgeConfig, path: &str) -> String {
     format!("{}{}", cfg.cegel_api_base.trim_end_matches('/'), path)
 }
 
-/// Loop infinito: se lanza en su propio hilo al arrancar la app.
+/// Worker de impresión: canal en tiempo real con el API, con la cola HTTP como respaldo.
+///
+/// Camino normal: el API empuja `print:job` por Socket.IO (namespace `/device`) y el
+/// bridge imprime y confirma con `print:ack`. Si el canal no está disponible se pregunta
+/// por HTTP cada 10 s, así un local NUNCA se queda sin imprimir por un socket caído.
 pub async fn run_worker() {
     loop {
-        if let Err(err) = poll_once().await {
-            // Sin red o API caído es normal en una caja: se reintenta al siguiente ciclo.
-            log::debug!("cola de impresión: {err}");
+        let cfg = config::load();
+        let Some(token) = cfg.device_token.clone() else {
+            tokio::time::sleep(CHANNEL_RETRY_INTERVAL).await;
+            continue;
+        };
+
+        match connect_channel(&cfg, &token).await {
+            Ok(client) => {
+                log::info!("canal /device conectado");
+                // `connect()` devuelve ANTES de que el handshake del namespace cierre
+                // (verificado contra el API real: un emit inmediato se pierde). Sin esta
+                // pausa, lo pendiente no se pide y el local arranca «sin trabajos».
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                // Al conectar se pide lo que quedó pendiente (evento perdido mientras
+                // estábamos desconectados).
+                let _ = client.emit("print:pending", serde_json::json!({})).await;
+
+                loop {
+                    tokio::time::sleep(RECONCILE_INTERVAL).await;
+                    if let Err(err) = poll_once().await {
+                        log::debug!("reconciliación de la cola: {err}");
+                    }
+                }
+            }
+            Err(err) => {
+                log::warn!("canal /device no disponible ({err}); se usa la cola HTTP");
+                if let Err(err) = poll_once().await {
+                    // Sin red o API caído es normal en una caja: se reintenta al ciclo.
+                    log::debug!("cola de impresión: {err}");
+                }
+                tokio::time::sleep(FALLBACK_POLL_INTERVAL).await;
+            }
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+/// Abre el canal en tiempo real y registra los manejadores de eventos.
+///
+/// El token del dispositivo viaja en el handshake (`auth`), nunca en la URL.
+async fn connect_channel(cfg: &BridgeConfig, token: &str) -> anyhow::Result<SocketClient> {
+    cfg.validate_api_base()?;
+    let base = cfg.cegel_api_base.trim_end_matches('/').to_string();
+    let cfg_for_jobs = cfg.clone();
+
+    let client = ClientBuilder::new(base)
+        .namespace("/device")
+        .auth(serde_json::json!({ "token": token }))
+        .reconnect(true)
+        .reconnect_on_disconnect(true)
+        .on("print:job", move |payload, socket| {
+            let cfg = cfg_for_jobs.clone();
+            Box::pin(async move {
+                let Some(value) = first_payload_value(payload) else {
+                    return;
+                };
+                match serde_json::from_value::<RemoteJob>(value) {
+                    Ok(job) => {
+                        let outcome = print_job(&cfg, &job);
+                        match &outcome {
+                            Ok(()) => log::info!(
+                                "impreso {} ({})",
+                                job.label.as_deref().unwrap_or("job"),
+                                job.id
+                            ),
+                            Err(err) => log::warn!(
+                                "falló {} ({}): {err}",
+                                job.label.as_deref().unwrap_or("job"),
+                                job.id
+                            ),
+                        }
+                        let _ = socket.emit("print:ack", ack_body(&job.id, outcome)).await;
+                    }
+                    Err(err) => log::warn!("trabajo de impresión ilegible: {err}"),
+                }
+            })
+        })
+        .on("printers:sync", move |_payload, socket| {
+            Box::pin(async move {
+                // El usuario acaba de guardar una impresora en la web: se responde con la
+                // configuración viva del equipo al instante (antes: hasta 60 s).
+                let live = config::load();
+                let _ = socket
+                    .emit(
+                        "printers:report",
+                        serde_json::json!({
+                            "bridgeVersion": VERSION,
+                            "printers": live.printers_json(),
+                        }),
+                    )
+                    .await;
+            })
+        })
+        .connect()
+        .await?;
+
+    Ok(client)
+}
+
+/// Primer valor del payload de un evento Socket.IO (el JSON del mensaje).
+#[allow(deprecated)]
+fn first_payload_value(payload: Payload) -> Option<serde_json::Value> {
+    match payload {
+        Payload::Text(values) => values.into_iter().next(),
+        // El servidor manda JSON (Text); el resto no es un trabajo de impresión.
+        Payload::String(raw) => serde_json::from_str(&raw).ok(),
+        Payload::Binary(_) => None,
+    }
+}
+
+/// Cuerpo del `print:ack` del canal (mismo contenido que el ack HTTP).
+fn ack_body(job_id: &str, outcome: Result<(), String>) -> serde_json::Value {
+    match outcome {
+        Ok(()) => serde_json::json!({ "jobId": job_id, "ok": true }),
+        Err(err) => serde_json::json!({
+            "jobId": job_id,
+            "ok": false,
+            "error": err.chars().take(400).collect::<String>(),
+        }),
     }
 }
 
@@ -56,14 +198,12 @@ async fn poll_once() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(REQUEST_TIMEOUT)
-        .use_rustls_tls()
-        .build()?;
+    let client = http_client();
 
     let res = client
         .get(api_url(&cfg, "/api/devices/print-jobs"))
         .bearer_auth(&token)
+        .header("X-Bridge-Version", VERSION)
         .send()
         .await?;
 
@@ -101,13 +241,13 @@ async fn poll_once() -> anyhow::Result<()> {
                         job.id
                     ),
                 }
-                ack(&client, &cfg, &token, &job.id, outcome).await;
+                ack(client, &cfg, &token, &job.id, outcome).await;
             }
             Err(err) => {
                 log::warn!("trabajo de impresión ilegible: {err}");
                 if let Some(id) = raw.get("id").and_then(|value| value.as_str()) {
                     let detail = format!("Trabajo de impresión ilegible: {err}");
-                    ack(&client, &cfg, &token, id, Err(detail)).await;
+                    ack(client, &cfg, &token, id, Err(detail)).await;
                 }
             }
         }
@@ -167,6 +307,7 @@ async fn ack(
         match client
             .post(&url)
             .bearer_auth(token)
+            .header("X-Bridge-Version", VERSION)
             .json(&body)
             .send()
             .await

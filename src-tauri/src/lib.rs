@@ -14,10 +14,15 @@ pub mod pairing;
 pub mod print_jobs;
 pub mod server;
 pub mod types;
+pub mod updater;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    // Si la actualización anterior dejó la config vacía, se recupera el respaldo ANTES de
+    // cargarla: el local conserva sus impresoras y su vinculación.
+    config::restore_backup();
 
     let cfg = config::load();
     let pairing_state = pairing::new_state();
@@ -73,6 +78,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
+        // Auto-actualización: el endpoint y la política los decide el API (canary/kill
+        // switch). El binario se verifica con la firma minisign configurada en
+        // tauri.conf.json (`plugins.updater.pubkey`).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -93,8 +102,12 @@ pub fn run() {
             cmd_configure_printer,
             cmd_test_printer,
             cmd_delete_printer,
+            cmd_check_update,
+            cmd_install_update,
         ])
         .setup(move |app| {
+            // Chequeo de versión en segundo plano (primer intento a los 90 s).
+            updater::spawn_update_checker(app.handle().clone());
             // Habilitar autostart por defecto la primera vez.
             {
                 use tauri_plugin_autostart::ManagerExt;
@@ -469,4 +482,36 @@ async fn cmd_configure_printer(
         "drawerPin": printer.drawer_pin,
         "online": printer.online,
     }))
+}
+
+// ─── Actualizaciones ────────────────────────────────────────────────────────
+
+#[derive(serde::Serialize)]
+struct UpdateStatus {
+    current: String,
+    available: Option<updater::UpdateOffer>,
+}
+
+/// Consulta si hay una versión nueva para este equipo (lo llama el botón de la UI).
+#[tauri::command]
+async fn cmd_check_update() -> Result<UpdateStatus, String> {
+    let available = updater::fetch_offer()
+        .await
+        .map_err(|err| err.to_string())?;
+    Ok(UpdateStatus {
+        current: env!("CARGO_PKG_VERSION").to_string(),
+        available,
+    })
+}
+
+/// Descarga e instala la actualización y reinicia la app.
+#[tauri::command]
+async fn cmd_install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let offer = updater::fetch_offer()
+        .await
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| "No hay actualizaciones disponibles".to_string())?;
+    updater::install(&app, &offer)
+        .await
+        .map_err(|err| format!("No se pudo actualizar: {err}"))
 }

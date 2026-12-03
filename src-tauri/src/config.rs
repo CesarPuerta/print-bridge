@@ -214,6 +214,29 @@ pub fn save(cfg: &BridgeConfig) -> Result<()> {
 // ─── Printer management helpers ─────────────────────────────────────────────
 
 impl BridgeConfig {
+    /// Impresoras configuradas en el formato que espera el API (el mismo del heartbeat).
+    ///
+    /// Vive aquí y no en `pairing.rs` porque ahora lo usan DOS caminos: el heartbeat HTTP
+    /// y el evento `printers:report` del canal `/device`. Duplicar el mapeo fue justo lo
+    /// que dejó desincronizados los campos cuando se agregó `online`.
+    pub fn printers_json(&self) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.printers
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "id": p.id,
+                        "name": p.name,
+                        "paperWidthMm": p.paper_width_mm,
+                        "drawerPin": p.drawer_pin,
+                        "connection": p.connection,
+                        "online": p.online,
+                    })
+                })
+                .collect(),
+        )
+    }
+
     pub fn find_printer(&self, id: &str) -> Option<&PrinterConfig> {
         self.printers.iter().find(|p| p.id == id)
     }
@@ -249,6 +272,50 @@ impl BridgeConfig {
 }
 
 /// Genera un ticket de prueba ESC/POS (80mm o 58mm).
+/// Restaura la configuración respaldada antes de una actualización si la actual falta.
+///
+/// Una actualización no debería tocar `~/.cegel/bridge.json`, pero si algo saliera mal
+/// (instalador que reemplaza el directorio del usuario, escritura a medias) el local
+/// quedaría SIN impresoras y SIN token — es decir, sin imprimir y con alguien del local
+/// teniendo que volver a vincular. Este respaldo lo evita: se restaura y se sigue
+/// imprimiendo con lo que había.
+pub fn restore_backup() -> bool {
+    let Ok(path) = config_path() else {
+        return false;
+    };
+    let backup = path.with_extension("json.pre-update");
+    if !backup.exists() {
+        return false;
+    }
+
+    // Sólo se restaura si la config actual está ausente o vacía (sin impresoras y sin
+    // token). Si el local ya está configurado, el respaldo se ignora.
+    let needs_restore = match fs::read_to_string(&path) {
+        Ok(raw) => match serde_json::from_str::<BridgeConfig>(&raw) {
+            Ok(cfg) => cfg.printers.is_empty() && cfg.device_token.is_none(),
+            Err(_) => true,
+        },
+        Err(_) => true,
+    };
+    if !needs_restore {
+        return false;
+    }
+
+    match fs::copy(&backup, &path) {
+        Ok(_) => {
+            log::warn!(
+                "config ausente o vacía: restaurada desde {}",
+                backup.display()
+            );
+            true
+        }
+        Err(err) => {
+            log::error!("no se pudo restaurar la config: {err}");
+            false
+        }
+    }
+}
+
 pub fn generate_test_ticket(paper_width_mm: u8, open_drawer: bool) -> Vec<u8> {
     let mut buf: Vec<u8> = Vec::new();
 

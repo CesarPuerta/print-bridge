@@ -7,54 +7,76 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main>
-      <header>
+    <header class="app-header">
+      <div class="app-header__titles">
         <h1>Cegel Print Bridge</h1>
-        <p class="muted">Daemon local para impresoras térmicas</p>
-      </header>
+        <p class="muted small">Impresión para las térmicas del local</p>
+      </div>
+      <span id="status-pill" class="pill pill--off">
+        <span id="status-dot" class="dot dot--off"></span>
+        <span id="status-text">Verificando…</span>
+      </span>
+    </header>
 
-      <section class="card">
-        <div class="row">
-          <span class="label">Estado</span>
-          <span id="status-dot" class="dot dot--off"></span>
-          <span id="status-text">Verificando…</span>
-        </div>
-        <div class="row"><span class="label">Puerto</span><span id="port">—</span></div>
-        <div class="row"><span class="label">Versión</span><span id="version">—</span></div>
-        <div class="row"><span class="label">Vinculado</span><span id="paired">—</span></div>
-        <div class="row"><span class="label">Negocio</span><code id="business-id">—</code></div>
-        <div class="row"><span class="label">ID equipo</span><code id="device-id">—</code></div>
-      </section>
-
-      <section id="pairing-code-box" class="card pairing" style="display: none">
-        <p class="muted small">Escribe este código en la web de Cegel:</p>
+    <main>
+      <!-- Vincular: sólo aparece cuando el equipo no está vinculado. -->
+      <section id="pairing-code-box" class="card card--accent" hidden>
+        <h2>Vincula este equipo</h2>
+        <p class="muted small">
+          Escribe este código en <strong>Cegel → Equipos → Vincular</strong>:
+        </p>
         <div id="pairing-code" class="code-display">------</div>
         <p id="pairing-help" class="muted small"></p>
       </section>
 
-      <p id="pairing-error" class="error"></p>
+      <p id="pairing-error" class="error" role="alert"></p>
 
-      <section class="card printers">
-        <h2>Impresoras</h2>
-        <div class="row">
-          <button id="scan-usb" class="primary">🔍 Detectar impresora USB</button>
+      <section class="card">
+        <div class="card__head">
+          <h2>Impresoras</h2>
+          <span id="printer-count" class="badge">0</span>
+          <button id="scan-usb" class="btn btn--ghost btn--compact">＋ Agregar</button>
         </div>
-        <div id="usb-list" class="printer-list"></div>
+        <p id="printer-empty" class="empty">
+          Aún no hay impresoras. Conecta la térmica por USB y pulsa «Agregar».
+        </p>
         <div id="printer-list" class="printer-list"></div>
+        <div id="usb-list" class="printer-list"></div>
         <p id="printer-msg" class="muted small"></p>
       </section>
 
-      <section class="actions">
-        <button id="pair">Vincular equipo…</button>
-        <button id="unpair" class="danger" style="display: none">Desvincular</button>
+      <section class="card">
+        <div class="card__head">
+          <h2>Actualización</h2>
+          <span id="version" class="badge">—</span>
+        </div>
+        <div class="row-inline">
+          <button id="update-install" class="btn btn--primary" hidden>Actualizar</button>
+          <button id="update-check" class="btn btn--ghost">Buscar actualización</button>
+        </div>
+        <p id="update-msg" class="muted small"></p>
       </section>
 
-      <footer class="muted small">
-        Cierra esta ventana para minimizar a la bandeja del sistema.<br />
-        Sal con clic derecho en el ícono → Salir.<br />
-        El bridge arranca automáticamente al iniciar sesión.
-      </footer>
+      <details class="card details">
+        <summary>Detalles técnicos</summary>
+        <div class="row"><span class="label">Puerto</span><span id="port">—</span></div>
+        <div class="row"><span class="label">Vinculado</span><span id="paired">—</span></div>
+        <div class="row"><span class="label">Negocio</span><code id="business-id">—</code></div>
+        <div class="row"><span class="label">ID equipo</span><code id="device-id">—</code></div>
+      </details>
+
+      <div class="actions">
+        <button id="pair" class="btn btn--primary btn--block">Vincular equipo…</button>
+        <button id="unpair" class="btn btn--danger-ghost btn--block" hidden>
+          Desvincular equipo
+        </button>
+      </div>
     </main>
+
+    <footer class="muted small">
+      Cierra la ventana para minimizarla a la bandeja · Salir con clic derecho en el ícono.
+    </footer>
+
     <script type="module" src="./main.js"></script>
   </body>
 </html>

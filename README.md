@@ -45,7 +45,51 @@ El backend de Cegel genera los bytes ESC/POS (incluyendo QR DIAN, corte y pulso 
 ### Dos caminos de impresión
 
 1. **Mismo equipo (PC de la caja):** la web detecta el bridge en loopback y hace `POST /print` directo (inmediato).
-2. **Celular, tablet u otro computador:** no pueden hablar con `127.0.0.1` del equipo de la caja (y una página HTTPS no puede hacer `fetch` a HTTP local). La web deja el tiquete en la cola del API (`POST /api/print-jobs`), el servidor le adjunta los bytes y este bridge los recoge cada 1 s con su token de dispositivo (`GET /api/devices/print-jobs`) y confirma el resultado (`POST /api/devices/print-jobs/:id/ack`).
+2. **Celular, tablet u otro computador:** no pueden hablar con `127.0.0.1` del equipo de la caja (y una página HTTPS no puede hacer `fetch` a HTTP local). La web deja el tiquete en la cola del API (`POST /api/print-jobs`), el servidor le adjunta los bytes y este bridge los recibe y confirma el resultado.
+
+### Cómo recibe los trabajos (v0.9)
+
+El bridge mantiene **un canal abierto** con el API (Socket.IO, namespace `/device`, autenticado con el token del dispositivo en el handshake):
+
+| Dirección    | Evento            | Para qué                                                    |
+| ------------ | ----------------- | ----------------------------------------------------------- |
+| API → bridge | `print:job`       | Llega el tique al instante (~0,1 s) cuando la caja cobra    |
+| bridge → API | `print:ack`       | Confirma si salió o no (la web lo ve sin sondear)           |
+| API → bridge | `printers:sync`   | «Sincroniza ahora»: el local guardó una impresora en la web |
+| bridge → API | `printers:report` | Responde con la configuración viva del equipo               |
+| bridge → API | `print:pending`   | Al conectar: "mándame lo que quedó pendiente"               |
+
+**Red de seguridad (importante):** la cola HTTP (`GET /api/devices/print-jobs`) sigue existiendo. Se usa al conectar y luego cada 5 minutos como reconciliación, y pasa a **cada 10 s** si el canal no está disponible (proxy que bloquea WebSocket, red del local, API viejo). Un socket caído **nunca** deja un local sin imprimir.
+
+Antes de la v0.9 el bridge preguntaba cada **1 segundo** (24/7): ~86.400 peticiones al día por equipo, el 52 % del tráfico del servicio y ~52 MB diarios por local. Con el canal, en reposo sólo queda el ping/pong (~0,06 MB/día).
+
+### La ventana de la app
+
+La ventana mide 480×560 y no se redimensiona (es una utilidad de bandeja), así que la
+interfaz está pensada para caber **sin scroll** y para verse bien hasta 320 px:
+
+- **Cabecera**: nombre + estado en una píldora (Activo/Detenido). El detalle técnico
+  (puerto, IDs) vive en «Detalles técnicos», colapsado.
+- **Impresoras**: contador y botón «＋ Agregar» en la cabecera de la tarjeta; cada
+  impresora con Probar / Editar / Eliminar (objetivos táctiles de 40 px).
+- **Actualización**: versión actual + «Buscar actualización». Si hay una versión nueva
+  aparece «Actualizar a vX» con la nota del release.
+- **Vinculación**: cuando el equipo no está vinculado, la tarjeta con el código aparece
+  arriba; el botón inferior desaparece al generarlo.
+
+### Qué se conserva al actualizar
+
+La configuración del local (impresoras, cajón, token del equipo y negocio) vive en
+`~/.cegel/bridge.json`, **fuera del paquete de la app**: instalar una versión nueva no la
+toca. Además, antes de instalar se guarda `bridge.json.pre-update` y, si al arrancar la
+config está ausente o vacía, se restaura sola (`config::restore_backup`). Es decir: una
+actualización no puede dejar el local sin impresoras ni obligar a vincular de nuevo.
+
+### Auto-actualización
+
+El bridge consulta `GET /api/devices/bridge-update` (con su token) a los 90 s de arrancar y cada 6 horas. La respuesta la decide el servidor —versión objetivo, porcentaje de despliegue y versión mínima—, así que se puede hacer canary por equipo o frenar un release malo sin tocar GitHub. Si hay actualización, descarga el manifiesto firmado (minisign) y se reinicia con la versión nueva.
+
+Requisitos en el release: `bundle.createUpdaterArtifacts` (ya activo) y el secret `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) en GitHub. La llave pública vive en `tauri.conf.json` (`plugins.updater.pubkey`).
 
 El servidor sólo encola si hay un equipo con heartbeat reciente (≤2 min) que reporte esa impresora; si no, responde 409 y la web abre el comprobante imprimible. Un trabajo reclamado que no se confirma vuelve a la cola (máx. 3 intentos) y se purga a las 24 h.
 

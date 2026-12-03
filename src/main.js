@@ -1,6 +1,19 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
 
+/**
+ * Escapa texto antes de meterlo en `innerHTML`.
+ *
+ * Los nombres de impresora y de dispositivo USB vienen de la configuración del local
+ * (y de lo que reporte el hardware): si trajeran `<`, `>` o comillas rompían el marcado.
+ * El CSP de la app ya bloquea scripts inline, pero escapar es la defensa correcta — y
+ * esta ventana tiene acceso al IPC de Tauri.
+ */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES[ch]);
+}
+
 // Mostrar errores en la UI en lugar de usar alert()
 function showMsg(msg) {
   const box = $('pairing-error');
@@ -22,15 +35,18 @@ async function refresh() {
   try {
     const status = await invoke('cmd_get_status');
     $('status-dot').className = 'dot ' + (status.ok ? 'dot--on' : 'dot--off');
+    const pill = $('status-pill');
+    if (pill) pill.className = 'pill ' + (status.ok ? 'pill--on' : 'pill--off');
     $('status-text').textContent = status.ok ? 'Activo' : 'Detenido';
     $('port').textContent = status.port;
-    $('version').textContent = status.version;
+    $('version').textContent = `v${status.version}`;
     $('paired').textContent = status.paired ? 'Sí' : 'No';
     $('device-id').textContent = status.device_id;
     $('business-id').textContent = status.business_id || '—';
 
-    $('unpair').style.display = status.paired ? '' : 'none';
-    $('pair').style.display = status.paired ? 'none' : '';
+    // `hidden` y no `style.display`: el CSS decide cómo se ve cada acción.
+    $('unpair').hidden = !status.paired;
+    $('pair').hidden = Boolean(status.paired);
 
     // Health check desde Rust (evita restricciones de red de WebView2 en Windows)
     let serverOk = false;
@@ -42,6 +58,8 @@ async function refresh() {
 
     if (!serverOk) {
       $('status-dot').className = 'dot dot--off';
+      const pill = $('status-pill');
+      if (pill) pill.className = 'pill pill--off';
       $('status-text').textContent = `Servidor no responde en puerto ${status.port}`;
     }
   } catch (err) {
@@ -62,15 +80,17 @@ async function pollPairing() {
 
     switch (state.status) {
       case 'waiting': {
-        codeBox.style.display = '';
+        codeBox.hidden = false;
         // Solo actualizar si el código cambió, para no romper la selección de texto
         const code = state.pairing_code || '—';
         if (code !== lastPairingCode) {
           lastPairingCode = code;
           $('pairing-code').textContent = code;
         }
-        $('pairing-help').textContent =
-          'Abre www.cegel.app → Equipos → Vincular nuevo, y escribe este código.';
+        // La instrucción ya está en la tarjeta: aquí sólo va el estado del código.
+        $('pairing-help').textContent = 'El código vence en 10 minutos.';
+        // Ya hay código en pantalla: el botón inferior sobra y estorba en pantallas bajas.
+        $('pair').hidden = true;
         break;
       }
       case 'paired':
@@ -113,7 +133,7 @@ $('pair').addEventListener('click', async () => {
   $('business-id').textContent = '—';
   $('paired').textContent = 'No';
   stopPolling();
-  $('pairing-code-box').style.display = 'none';
+  $('pairing-code-box').hidden = true;
 
   showMsg('Iniciando vinculación…');
   try {
@@ -130,17 +150,17 @@ $('unpair').addEventListener('click', async () => {
   if (!unpairPending) {
     unpairPending = true;
     $('unpair').textContent = '¿Confirmar desvincular?';
-    $('unpair').className = 'danger';
+    $('unpair').className = 'btn btn--danger-ghost btn--block';
     showMsg('Haz clic de nuevo para confirmar la desvinculación.');
     setTimeout(() => {
       unpairPending = false;
-      $('unpair').textContent = 'Desvincular';
-      $('unpair').className = 'danger';
+      $('unpair').textContent = 'Desvincular equipo';
+      $('unpair').className = 'btn btn--danger-ghost btn--block';
     }, 5000);
     return;
   }
   unpairPending = false;
-  $('unpair').textContent = 'Desvincular';
+  $('unpair').textContent = 'Desvincular equipo';
   try {
     await invoke('cmd_unpair');
     // Limpiar toda la info del equipo
@@ -183,7 +203,7 @@ async function scanUsb() {
       devices = await invoke('cmd_scan_usb');
     } catch (tauriErr) {
       console.error('cmd_scan_usb falló:', tauriErr);
-      list.innerHTML = `<p class="error">Error al escanear: ${tauriErr?.message || tauriErr}</p>
+      list.innerHTML = `<p class="error">Error al escanear: ${esc(tauriErr?.message || tauriErr)}</p>
         <p class="muted small">¿Está corriendo el servidor? Verificá el estado arriba.</p>`;
       btn.disabled = false;
       btn.textContent = '🔍 Detectar impresora USB';
@@ -202,15 +222,15 @@ async function scanUsb() {
     .map(
       d => `
       <div class="printer-item">
-        <div>
-          <strong>${d.product || d.manufacturer || 'Impresora térmica'}</strong>
-          <span class="muted small">USB ${d.vendorId}:${d.productId}</span>
+        <div class="printer-item__main">
+          <span class="printer-item__name">${esc(d.product || d.manufacturer || 'Impresora térmica')}</span>
+          <span class="printer-item__meta">USB ${esc(d.vendorId)}:${esc(d.productId)}</span>
         </div>
         <div class="printer-item__actions">
-          <button class="test-usb small" data-vid="${d.vendorId}" data-pid="${d.productId}">
+          <button class="btn btn--ghost test-usb" data-vid="${esc(d.vendorId)}" data-pid="${esc(d.productId)}">
             Probar
           </button>
-          <button class="config-printer" data-vid="${d.vendorId}" data-pid="${d.productId}">
+          <button class="btn btn--primary config-printer" data-vid="${esc(d.vendorId)}" data-pid="${esc(d.productId)}">
             Configurar
           </button>
         </div>
@@ -307,8 +327,8 @@ async function editPrinter(id, currentName, drawerPin, paperWidth) {
       <option value="2" ${drawerPin == '2' ? 'selected' : ''}>Cajón pin 2</option>
       <option value="5" ${drawerPin == '5' ? 'selected' : ''}>Cajón pin 5</option>
     </select>
-    <button id="confirm-edit" class="primary small">Guardar</button>
-    <button id="cancel-edit" class="small">Cancelar</button>
+    <button id="confirm-edit" class="btn btn--primary">Guardar</button>
+    <button id="cancel-edit" class="btn btn--ghost">Cancelar</button>
   `;
   list.appendChild(form);
 
@@ -364,8 +384,8 @@ async function configurePrinter(vendorId, productId) {
       <option value="2">Cajón pin 2</option>
       <option value="5">Cajón pin 5</option>
     </select>
-    <button id="confirm-config" class="primary small">Guardar</button>
-    <button id="cancel-config" class="small">Cancelar</button>
+    <button id="confirm-config" class="btn btn--primary">Guardar</button>
+    <button id="cancel-config" class="btn btn--ghost">Cancelar</button>
   `;
   list.appendChild(form);
 
@@ -430,6 +450,11 @@ async function loadPrinters() {
     }
   }
 
+  const counter = $('printer-count');
+  if (counter) counter.textContent = String(printers.length);
+  const empty = $('printer-empty');
+  if (empty) empty.hidden = printers.length > 0;
+
   if (printers.length === 0) {
     list.innerHTML = '';
     return;
@@ -439,14 +464,14 @@ async function loadPrinters() {
     .map(
       p => `
       <div class="printer-item ${p.online ? 'printer-item--online' : ''}">
-        <div>
-          <strong>${p.name}</strong>
-          <span class="muted small">${p.paperWidthMm}mm${p.drawerPin > 0 ? ` · Cajón pin ${p.drawerPin}` : ''} · ${p.online ? '🟢 Conectada' : '⚪ Sin verificar'}</span>
+        <div class="printer-item__main">
+          <span class="printer-item__name">${esc(p.name)}</span>
+          <span class="printer-item__meta">${p.paperWidthMm}mm${p.drawerPin > 0 ? ` · Cajón pin ${p.drawerPin}` : ''} · ${p.online ? '🟢 Conectada' : '⚪ Sin verificar'}</span>
         </div>
         <div class="printer-item__actions">
-          <button class="test-printer small" data-id="${p.id}">Probar</button>
-          <button class="edit-printer small" data-id="${p.id}" data-name="${p.name}" data-pin="${p.drawerPin || 0}" data-width="${p.paperWidthMm}">Editar</button>
-          <button class="delete-printer small danger" data-id="${p.id}">Eliminar</button>
+          <button class="btn btn--ghost test-printer" data-id="${esc(p.id)}">Probar</button>
+          <button class="btn btn--ghost edit-printer" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-pin="${p.drawerPin || 0}" data-width="${p.paperWidthMm}">Editar</button>
+          <button class="btn btn--danger-ghost delete-printer" data-id="${esc(p.id)}">Eliminar</button>
         </div>
       </div>
     `,
@@ -533,6 +558,77 @@ async function deletePrinter(id) {
     }
   }
 }
+
+// ─── Actualización ──────────────────────────────────────────────────────────
+
+let pendingUpdate = null;
+
+function setUpdateMsg(text, tone) {
+  const box = $('update-msg');
+  if (!box) return;
+  box.textContent = text;
+  box.style.color = tone === 'error' ? 'var(--danger)' : tone === 'ok' ? 'var(--ok)' : '';
+}
+
+async function checkForUpdate() {
+  const checkBtn = $('update-check');
+  const installBtn = $('update-install');
+
+  checkBtn.disabled = true;
+  const original = checkBtn.textContent;
+  checkBtn.textContent = 'Buscando…';
+  setUpdateMsg('Consultando la versión publicada…');
+
+  try {
+    const status = await invoke('cmd_check_update');
+    $('version').textContent = `v${status.current}`;
+
+    if (status.available) {
+      pendingUpdate = status.available;
+      setUpdateMsg(
+        `Hay una versión nueva: v${status.available.version}` +
+          (status.available.notes ? ` — ${status.available.notes}` : ''),
+        'ok',
+      );
+      installBtn.hidden = false;
+      installBtn.textContent = `Actualizar a v${status.available.version}`;
+      checkBtn.hidden = true;
+    } else {
+      pendingUpdate = null;
+      setUpdateMsg('Estás en la última versión. Tus impresoras se conservan siempre.', 'ok');
+      installBtn.hidden = true;
+      checkBtn.hidden = false;
+    }
+  } catch (err) {
+    setUpdateMsg(`No se pudo comprobar: ${err?.message || err}`, 'error');
+  } finally {
+    checkBtn.disabled = false;
+    checkBtn.textContent = original;
+  }
+}
+
+async function installUpdate() {
+  if (!pendingUpdate) return;
+  const btn = $('update-install');
+  btn.disabled = true;
+  btn.textContent = 'Descargando… (la app se reinicia sola)';
+  setUpdateMsg(
+    'Instalando. La configuración de impresoras y la vinculación quedan guardadas aparte: no se pierden.',
+  );
+
+  try {
+    await invoke('cmd_install_update');
+    // Si todo sale bien la app se reinicia; si no, se avisa sin romper nada.
+    setUpdateMsg('La app se reiniciará con la versión nueva…', 'ok');
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = `Actualizar a v${pendingUpdate.version}`;
+    setUpdateMsg(`No se pudo actualizar: ${err?.message || err}`, 'error');
+  }
+}
+
+$('update-check')?.addEventListener('click', checkForUpdate);
+$('update-install')?.addEventListener('click', installUpdate);
 
 $('scan-usb').addEventListener('click', scanUsb);
 loadPrinters();
