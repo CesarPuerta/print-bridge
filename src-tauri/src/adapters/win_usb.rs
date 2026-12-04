@@ -15,7 +15,7 @@ use windows::Win32::Devices::Usb::{
     WinUsb_Free, WinUsb_Initialize, WinUsb_QueryPipe, WinUsb_WritePipe, WINUSB_INTERFACE_HANDLE,
     WINUSB_PIPE_INFORMATION,
 };
-use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ,
     FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
