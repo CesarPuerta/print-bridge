@@ -1,0 +1,85 @@
+name: Auto-merge de Dependabot
+
+# Fusiona SOLO las actualizaciones de parche y de versión menor cuando TODOS los checks
+# del PR ya terminaron en verde. Las de versión mayor (4→7, 6→7, 2→3) quedan para revisión
+# humana: son las que rompen.
+#
+# Por qué `pull_request_target`: los runs disparados por Dependabot reciben un
+# GITHUB_TOKEN de solo lectura, así que `gh pr merge` fallaría. Con este evento el
+# workflow corre desde la rama base con permisos de escritura. Es seguro porque NO se
+# hace checkout ni se ejecuta código del PR: solo se consultan sus checks por API.
+#
+# No se apoya en `--auto`: sin reglas de protección de rama el auto-merge de GitHub
+# fusionaría al instante. Aquí esperamos a que los checks terminen y verificamos.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Número de PR a procesar'
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: dependabot-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Metadatos del PR
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Política (solo parche y menor)
+        id: policy
+        run: |
+          echo "tipo=${{ steps.meta.outputs.update-type }} ecosistema=${{ steps.meta.outputs.package-ecosystem }}"
+          case "${{ steps.meta.outputs.update-type }}" in
+            version-update:semver-patch|version-update:semver-minor)
+              echo "merge=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "merge=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Actualización de versión mayor: no se fusiona automáticamente."
+              ;;
+          esac
+
+      - name: Esperar a que terminen los checks
+        if: steps.policy.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          # `auto-merge` es este mismo job: si se contara, esperaríamos a nosotros mismos.
+          for _ in $(seq 1 120); do
+            json=$(gh pr checks "$PR" --json name,bucket 2>/dev/null || echo '[]')
+            others=$(echo "$json" | jq '[.[] | select(.name != "auto-merge")]')
+            total=$(echo "$others" | jq 'length')
+            bad=$(echo "$others" | jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length')
+            pending=$(echo "$others" | jq '[.[] | select(.bucket == "pending")] | length')
+            echo "checks=$total en_rojo=$bad pendientes=$pending"
+            if [ "$bad" -gt 0 ]; then echo "::error::Hay checks en rojo; no se fusiona"; exit 1; fi
+            if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then echo "todo verde"; exit 0; fi
+            sleep 20
+          done
+          echo "::error::Los checks no terminaron en 40 minutos; se deja el PR abierto"
+          exit 1
+
+      - name: Fusionar (squash) y borrar la rama
+        if: steps.policy.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: gh pr merge "$PR" --squash --delete-branch
