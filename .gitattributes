@@ -1,0 +1,6 @@
+# Fin de línea LF en todo el repo, sea cual sea el sistema.
+#
+# El checkout de Windows convertía los `.rs` a CRLF (core.autocrlf del runner), y
+# `cargo fmt --check` —que usa `newline_style = "Unix"`— fallaba con «Incorrect newline
+# style» en TODOS los archivos, aunque no hubiera nada mal formateado.
+* text=auto eol=lf
