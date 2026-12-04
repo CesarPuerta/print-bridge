@@ -94,13 +94,13 @@ pub fn send(conn: &Connection, bytes: &[u8]) -> Result<()> {
     let mut found = false;
     for pipe_idx in 0u8..16u8 {
         let mut pipe_info = WINUSB_PIPE_INFORMATION::default();
-        if unsafe { WinUsb_QueryPipe(winusb_handle, 0, pipe_idx, &mut pipe_info) }.is_ok() {
-            if pipe_info.PipeId & 0x80 == 0 {
-                // bit 7 = IN, else OUT
-                out_pipe_id = pipe_info.PipeId;
-                found = true;
-                break;
-            }
+        if unsafe { WinUsb_QueryPipe(winusb_handle, 0, pipe_idx, &mut pipe_info) }.is_ok()
+            && pipe_info.PipeId & 0x80 == 0
+        {
+            // bit 7 = IN, else OUT
+            out_pipe_id = pipe_info.PipeId;
+            found = true;
+            break;
         }
     }
 
@@ -165,8 +165,7 @@ fn find_usb_device_by_guid(vendor_id: u16, product_id: u16, guid: &GUID) -> Resu
                 ..Default::default()
             };
 
-            if let Err(_) = SetupDiEnumDeviceInterfaces(dev_info, None, guid, idx, &mut iface_data)
-            {
+            if SetupDiEnumDeviceInterfaces(dev_info, None, guid, idx, &mut iface_data).is_err() {
                 break;
             }
             idx += 1;

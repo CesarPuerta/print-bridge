@@ -323,11 +323,11 @@ fn cmd_test_usb(vendor_id: String, product_id: String) -> Result<bool, String> {
         if usb_err.is_ok() {
             return Ok(true);
         }
-        return Err(format!(
+        Err(format!(
             "WinUSB: {}\nlibusb: {}",
             win_err.unwrap_err(),
             usb_err.unwrap_err()
-        ));
+        ))
     }
 
     #[cfg(not(windows))]
