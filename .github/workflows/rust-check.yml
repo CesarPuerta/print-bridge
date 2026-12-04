@@ -45,3 +45,14 @@ jobs:
       - name: cargo check
         working-directory: src-tauri
         run: cargo check --locked --all-targets
+
+      - name: cargo fmt
+        working-directory: src-tauri
+        run: cargo fmt --all --check
+
+      # Antes vivía en el hook `pre-push`, donde competía por `target/` con la app en
+      # desarrollo y fallaba de forma intermitente. Aquí corre en las tres plataformas,
+      # así los adaptadores de Windows (`cfg(windows)`) también pasan por clippy.
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
