@@ -1,6 +1,6 @@
 {
   "name": "soluciona-print-bridge",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "description": "Cegel Print Bridge \u2014 daemon local que recibe trabajos ESC/POS desde la web app y los env\u00eda a impresoras t\u00e9rmicas (USB / TCP / Serial) y abre el caj\u00f3n monedero.",
