@@ -197,6 +197,26 @@ pub async fn sync_live(cfg: BridgeConfig) {
     }
 }
 
+/// Olvida la vinculación local cuando el API rechaza el token (401).
+///
+/// Pasa cuando el negocio revoca el equipo desde la web: el bridge se quedaba con su token,
+/// seguía mostrando «Vinculado: Sí» y por eso el botón de vincular —y el código— no volvían a
+/// aparecer. Aquí se limpia la credencial y la UI (que refresca cada 5 s) ofrece vincular otra
+/// vez. Las impresoras configuradas se conservan: son del local, no de la vinculación.
+pub async fn clear_device_link(reason: &str) {
+    let mut cfg = load();
+    if cfg.device_token.is_none() {
+        return;
+    }
+    log::warn!("token del dispositivo rechazado ({reason}): se limpia la vinculación local");
+    cfg.device_token = None;
+    cfg.paired_business_id = None;
+    if let Err(e) = save(&cfg) {
+        log::error!("no se pudo guardar bridge.json sin token: {e}");
+    }
+    sync_live(cfg).await;
+}
+
 pub fn save(cfg: &BridgeConfig) -> Result<()> {
     let path = config_path()?;
     let raw = serde_json::to_string_pretty(cfg)?;

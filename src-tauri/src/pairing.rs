@@ -87,7 +87,37 @@ pub fn new_state() -> SharedState {
 /// Inicia el flujo de pairing en background: pide un código al backend,
 /// lo muestra en `state` y entra en loop de polling hasta que el cajero
 /// claime el código en la web. Cuando se confirma, persiste el token.
-pub async fn run_pairing(state: SharedState) -> Result<()> {
+/// Destino del polling de un código ya emitido (lo que necesita `poll_until_paired`).
+pub struct PairingTarget {
+    pub code: String,
+    pub poll_url: String,
+}
+
+/// Pide el código al backend y lo deja en el estado compartido (la UI lo pinta en cuanto
+/// termine). Separado del polling para que el comando de Tauri pueda ESPERARLO: antes el
+/// comando devolvía al instante y el código aparecía hasta 2 s después (el intervalo del
+/// poll de la UI).
+pub async fn start_pairing(state: SharedState) -> Result<PairingTarget> {
+    /*
+     * Un segundo clic en «Vincular» (o el hash #/pair sumado al botón) lanzaba DOS flujos:
+     * el segundo pedía otro código al backend e invalidaba el primero, así que la pantalla
+     * podía mostrar un código que ya no existía. Con uno en curso, se reutiliza el vigente.
+     */
+    if let Ok(current) = state.read() {
+        if current.status == "waiting" {
+            if let Some(code) = current.pairing_code.clone() {
+                let cfg = config::load();
+                return Ok(PairingTarget {
+                    poll_url: format!(
+                        "{}/api/devices/poll-pairing/{}?code={}",
+                        cfg.cegel_api_base, cfg.device_id, code
+                    ),
+                    code,
+                });
+            }
+        }
+    }
+
     let cfg = config::load();
     cfg.validate_api_base().context("backend URL inválida")?;
     let client = reqwest::Client::builder()
@@ -142,11 +172,24 @@ pub async fn run_pairing(state: SharedState) -> Result<()> {
         },
     );
 
-    // 2. Polling hasta paired / revoked / timeout
-    let poll_url = format!(
-        "{}/api/devices/poll-pairing/{}?code={}",
-        cfg.cegel_api_base, cfg.device_id, data.pairing_code
-    );
+    Ok(PairingTarget {
+        poll_url: format!(
+            "{}/api/devices/poll-pairing/{}?code={}",
+            cfg.cegel_api_base, cfg.device_id, data.pairing_code
+        ),
+        code: data.pairing_code.clone(),
+    })
+}
+
+/// Polling hasta paired / revoked / timeout (el código ya está en pantalla).
+pub async fn poll_until_paired(state: SharedState, target: PairingTarget) -> Result<()> {
+    let cfg = config::load();
+    let client = reqwest::Client::builder()
+        .timeout(POLL_TIMEOUT)
+        .use_rustls_tls()
+        .build()
+        .context("no se pudo crear cliente HTTP")?;
+    let poll_url = target.poll_url;
     let started = std::time::Instant::now();
     let max_wait = Duration::from_secs(10 * 60);
 
@@ -217,6 +260,12 @@ pub async fn run_pairing(state: SharedState) -> Result<()> {
     }
 }
 
+/// Flujo completo (usado por el hash `#/pair`): pide el código y espera a que lo reclamen.
+pub async fn run_pairing(state: SharedState) -> Result<()> {
+    let target = start_pairing(state.clone()).await?;
+    poll_until_paired(state, target).await
+}
+
 fn write_state(state: &SharedState, value: PairingState) {
     if let Ok(mut w) = state.write() {
         *w = value;
@@ -263,6 +312,11 @@ pub async fn run_heartbeat() {
         {
             Ok(r) if r.status().is_success() => {
                 log::debug!("heartbeat OK");
+            }
+            // 401 = el negocio revocó el equipo (o el token ya no existe): se olvida la
+            // vinculación para que la UI vuelva a ofrecer «Vincular equipo».
+            Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => {
+                config::clear_device_link("heartbeat 401").await;
             }
             Ok(r) => log::warn!("heartbeat HTTP {}", r.status()),
             Err(e) => log::warn!("heartbeat error: {e}"),

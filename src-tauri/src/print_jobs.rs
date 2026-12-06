@@ -207,6 +207,12 @@ async fn poll_once() -> anyhow::Result<()> {
         .send()
         .await?;
 
+    // 401 en la cola es la señal más rápida (10 s) de que el equipo fue revocado desde la
+    // web: se limpia la vinculación local en vez de reintentar para siempre.
+    if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+        config::clear_device_link("print-jobs 401").await;
+        return Ok(());
+    }
     if !res.status().is_success() {
         log::warn!("print-jobs HTTP {}", res.status());
         return Ok(());

@@ -227,8 +227,14 @@ async fn cmd_check_health() -> Result<bool, String> {
 #[tauri::command]
 async fn cmd_start_pairing(state: tauri::State<'_, pairing::SharedState>) -> Result<(), String> {
     let shared = state.inner().clone();
+    // El código se pide AHORA y el comando espera la respuesta: la UI lo muestra en el
+    // primer poll (inmediato) en vez de hasta 2 s después. Solo el polling queda en segundo
+    // plano.
+    let target = pairing::start_pairing(shared.clone())
+        .await
+        .map_err(|e| e.to_string())?;
     tokio::spawn(async move {
-        if let Err(e) = pairing::run_pairing(shared).await {
+        if let Err(e) = pairing::poll_until_paired(shared, target).await {
             log::error!("pairing terminó con error: {e}");
         }
     });
