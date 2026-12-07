@@ -86,6 +86,18 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
+        /*
+         * El bridge no se cierra desde la ventana: es un servicio del local y, si se cierra,
+         * las térmicas dejan de imprimir sin que nadie lo note. El botón de cerrar ni siquiera
+         * se dibuja (`closable: false`); aquí se cubren Alt+F4, Cmd+W y el «Cerrar» de la
+         * barra de tareas. Sale solo desde el menú del ícono de la bandeja («Salir»).
+         */
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.minimize();
+            }
+        })
         .manage(pairing_state)
         .invoke_handler(tauri::generate_handler![
             cmd_get_config,
