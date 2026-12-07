@@ -4308,7 +4308,7 @@ version = "0.9.4"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dirs 5.0.1",
  "env_logger",
  "gethostname",

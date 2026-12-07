@@ -38,7 +38,7 @@ rusb = { version = "0.9", features = ["vendored"] }  # Compila libusb desde fuen
 serialport = "4"       # Serial
 
 # Utilidades
-base64 = "0.22"
+base64 = "0.23"
 anyhow = "1"
 thiserror = "1"
 log = "0.4"
