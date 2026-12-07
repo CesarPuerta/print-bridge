@@ -23,18 +23,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS Apple Silicon
+          # macOS Apple Silicon — `app` es el paquete que consume el updater.
           - platform: 'macos-latest'
-            args: '--target aarch64-apple-darwin'
+            args: '--target aarch64-apple-darwin --bundles app,dmg'
           # macOS Intel
           - platform: 'macos-latest'
-            args: '--target x86_64-apple-darwin'
-          # Linux x64
+            args: '--target x86_64-apple-darwin --bundles app,dmg'
+          # Linux x64 — sin rpm (Fedora): solo el paquete de Debian/Ubuntu y el portable.
           - platform: 'ubuntu-22.04'
-            args: ''
-          # Windows x64
+            args: '--bundles deb,appimage'
+          # Windows x64 — sin msi: el instalador que se entrega es el NSIS.
           - platform: 'windows-latest'
-            args: ''
+            args: '--bundles nsis'
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -114,10 +114,8 @@ jobs:
             | 🍎 **macOS** | Apple Silicon (M1/M2/M3) | `aarch64.dmg` |
             | 🍎 **macOS** | Intel | `x64.dmg` |
             | 🐧 **Linux** | Ubuntu/Debian/Mint | `amd64.deb` |
-            | 🐧 **Linux** | Fedora/RHEL | `x86_64.rpm` |
             | 🐧 **Linux** | Cualquiera (portable) | `amd64.AppImage` |
             | 🪟 **Windows** | x64 (instalador) | `x64-setup.exe` |
-            | 🪟 **Windows** | x64 (empresas) | `x64_en-US.msi` |
 
             > 💡 **Mac:** Abre el `.dmg` y arrastra el app a Aplicaciones. Si Gatekeeper lo bloquea, haz clic derecho > Abrir.
           releaseDraft: false
@@ -127,3 +125,7 @@ jobs:
       # NOTA: NO se borra `latest.json` ni los `.app.tar.gz` / `.zip` + `.sig`.
       # Son el manifiesto y los paquetes que consume el updater de Tauri: sin ellos el
       # bridge no puede actualizarse solo y cada local tendría que instalar a mano.
+      #
+      # Los `--bundles` de la matriz existen para que el release muestre UN instalador por
+      # sistema en vez de todos los formatos: sin ellos (con `targets: "all"` en
+      # tauri.conf.json) también salían `.msi` y `.rpm`, que nadie descarga.
