@@ -166,6 +166,26 @@ pub async fn fetch_offer() -> anyhow::Result<Option<UpdateOffer>> {
     Ok(Some(offer))
 }
 
+/// Comprueba la versión publicada SIN depender de la vinculación.
+///
+/// El API decide la política por equipo (canary, versión mínima), pero para eso hace falta el
+/// token. Un equipo desvinculado se quedaba diciendo «estás en la última versión» aunque
+/// hubiera una nueva: nadie podía actualizarlo ni desde el propio equipo. Aquí se consulta el
+/// release público (endpoint de `tauri.conf.json`) y la firma se verifica igual antes de
+/// instalar.
+pub async fn check_public(app: &AppHandle) -> anyhow::Result<Option<UpdateOffer>> {
+    let updater = app.updater_builder().build()?;
+    let Some(update) = updater.check().await? else {
+        return Ok(None);
+    };
+    Ok(Some(UpdateOffer {
+        version: update.version.clone(),
+        notes: update.body.clone(),
+        // Vacío = al instalar se usan los endpoints de `tauri.conf.json`.
+        manifest: String::new(),
+    }))
+}
+
 /// Descarga e instala la actualización ofrecida y reinicia la app.
 pub async fn install(app: &AppHandle, offer: &UpdateOffer) -> anyhow::Result<()> {
     // Antes de tocar nada: respaldo de la configuración del local (impresoras, token).
@@ -173,8 +193,13 @@ pub async fn install(app: &AppHandle, offer: &UpdateOffer) -> anyhow::Result<()>
 
     log::info!("instalando {}", offer.version);
 
-    let endpoint: tauri::Url = offer.manifest.parse()?;
-    let updater = app.updater_builder().endpoints(vec![endpoint])?.build()?;
+    // Oferta del API: su manifiesto. Oferta del release público: los endpoints del config.
+    let updater = if offer.manifest.trim().is_empty() {
+        app.updater_builder().build()?
+    } else {
+        let endpoint: tauri::Url = offer.manifest.parse()?;
+        app.updater_builder().endpoints(vec![endpoint])?.build()?
+    };
 
     let Some(found) = updater.check().await? else {
         log::info!("el manifiesto no ofrece una versión más nueva");
