@@ -503,7 +503,7 @@ struct UpdateStatus {
 async fn cmd_check_update() -> Result<UpdateStatus, String> {
     let available = updater::fetch_offer()
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| format!("No se pudo contactar el servidor de actualizaciones ({err})"))?;
     Ok(UpdateStatus {
         current: env!("CARGO_PKG_VERSION").to_string(),
         available,
@@ -513,10 +513,26 @@ async fn cmd_check_update() -> Result<UpdateStatus, String> {
 /// Descarga e instala la actualización y reinicia la app.
 #[tauri::command]
 async fn cmd_install_update(app: tauri::AppHandle) -> Result<(), String> {
-    let offer = updater::fetch_offer()
-        .await
-        .map_err(|err| err.to_string())?
-        .ok_or_else(|| "No hay actualizaciones disponibles".to_string())?;
+    /*
+     * La oferta ya se pintó en la UI con un chequeo que sí respondió. Reconsultar está bien
+     * (puede haberse frenado el despliegue), pero si el API no responde en ese instante no se
+     * falla: se usa la última oferta conocida. Antes un corte de red aquí dejaba el botón con
+     * un error críptico («error sending request for url …») y sin actualizar.
+     */
+    let offer = match updater::fetch_offer().await {
+        Ok(Some(offer)) => offer,
+        Ok(None) => {
+            return Err("Ya tienes la última versión del bridge".to_string());
+        }
+        Err(err) => {
+            log::warn!(
+                "no se pudo reconsultar la actualización ({err}); se usa la última conocida"
+            );
+            updater::cached_offer().ok_or_else(|| {
+                format!("No se pudo contactar el servidor de actualizaciones ({err})")
+            })?
+        }
+    };
     updater::install(&app, &offer)
         .await
         .map_err(|err| format!("No se pudo actualizar: {err}"))

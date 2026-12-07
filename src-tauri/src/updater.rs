@@ -16,6 +16,7 @@
 //! NADA de la configuración del local (impresoras, token, negocio) vive en el paquete de
 //! la app: está en `~/.cegel/bridge.json`. Aun así, antes de instalar se guarda un respaldo
 //! y al arrancar se restaura si por alguna razón faltara (ver `config::restore_backup`).
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::AppHandle;
@@ -26,6 +27,22 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 /// Después, cada 6 horas (el servidor decide si hay algo que ofrecer).
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Última oferta que respondió el API. Se usa al instalar si la reconsulta falla: el botón
+/// ya se pintó con esos datos y no tiene sentido fallar por un corte momentáneo de red.
+/// `rustls`/`reqwest` siguen verificando la firma del manifiesto antes de instalar.
+static LAST_OFFER: Mutex<Option<UpdateOffer>> = Mutex::new(None);
+
+fn remember_offer(offer: Option<&UpdateOffer>) {
+    if let Ok(mut slot) = LAST_OFFER.lock() {
+        *slot = offer.cloned();
+    }
+}
+
+/// Oferta recordada (la del último chequeo exitoso).
+pub fn cached_offer() -> Option<UpdateOffer> {
+    LAST_OFFER.lock().ok().and_then(|slot| slot.clone())
+}
 
 /// Actualización que ofrece el servidor para este equipo.
 #[derive(Clone, serde::Serialize)]
@@ -104,6 +121,7 @@ pub async fn fetch_offer() -> anyhow::Result<Option<UpdateOffer>> {
         .pointer("/data/update")
         .filter(|value| !value.is_null())
     else {
+        remember_offer(None);
         return Ok(None); // «sigue como estás»
     };
 
@@ -113,10 +131,11 @@ pub async fn fetch_offer() -> anyhow::Result<Option<UpdateOffer>> {
         .unwrap_or_default()
         .to_string();
     if manifest.is_empty() {
+        remember_offer(None);
         return Ok(None);
     }
 
-    Ok(Some(UpdateOffer {
+    let offer = UpdateOffer {
         version: update
             .get("version")
             .and_then(|value| value.as_str())
@@ -127,7 +146,9 @@ pub async fn fetch_offer() -> anyhow::Result<Option<UpdateOffer>> {
             .and_then(|value| value.as_str())
             .map(str::to_string),
         manifest,
-    }))
+    };
+    remember_offer(Some(&offer));
+    Ok(Some(offer))
 }
 
 /// Descarga e instala la actualización ofrecida y reinicia la app.
