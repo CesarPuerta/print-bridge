@@ -112,8 +112,23 @@ pub async fn fetch_offer() -> anyhow::Result<Option<UpdateOffer>> {
         .header("X-Bridge-Version", VERSION)
         .send()
         .await?;
+    /*
+     * 401 = el equipo fue revocado (o lo reemplazó otro al vincularse). Aquí también hay que
+     * olvidar la vinculación: esta es la PRIMERA pantalla que el usuario mira («Buscar
+     * actualización») y antes se quedaba mostrando «Desvincular equipo» con un
+     * «bridge-update HTTP 401 Unauthorized» que no dice qué hacer.
+     */
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        crate::config::clear_device_link("bridge-update 401").await;
+        anyhow::bail!(
+            "Este equipo ya no está vinculado al negocio. Vuelve a vincularlo con el código nuevo"
+        );
+    }
     if !response.status().is_success() {
-        anyhow::bail!("bridge-update HTTP {}", response.status());
+        anyhow::bail!(
+            "El servidor respondió {} al buscar actualización",
+            response.status()
+        );
     }
 
     let body: serde_json::Value = response.json().await?;
