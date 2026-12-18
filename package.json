@@ -25,12 +25,12 @@
     "@commitlint/cli": "^21.2.2",
     "@commitlint/config-conventional": "^21.2.2",
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.0.0",
-    "eslint": "^10.8.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "eslint": "^10.17.0",
     "globals": "^17.11.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "prettier": "^3.9.6"
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
