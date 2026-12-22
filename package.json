@@ -3,7 +3,7 @@
   "version": "0.9.7",
   "private": true,
   "type": "module",
-  "description": "Cegel Print Bridge \u2014 daemon local que recibe trabajos ESC/POS desde la web app y los env\u00eda a impresoras t\u00e9rmicas (USB / TCP / Serial) y abre el caj\u00f3n monedero.",
+  "description": "Cegel Print Bridge — daemon local que recibe trabajos ESC/POS desde la web app y los envía a impresoras térmicas (USB / TCP / Serial) y abre el cajón monedero.",
   "scripts": {
     "tauri": "node scripts/run-tauri.mjs",
     "dev": "node scripts/dev.mjs",
@@ -22,21 +22,21 @@
     "commit:help": "echo 'Formato: <type>(<scope>): <description>' && echo 'Tipos: feat, fix, docs, style, refactor, perf, test, chore, ci, build, revert'"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.2",
-    "@commitlint/config-conventional": "^21.2.2",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.0.0",
-    "eslint": "^10.8.1",
-    "globals": "^17.11.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "prettier": "^3.9.6"
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-autostart": "^2.0.0",
-    "@tauri-apps/plugin-opener": "^2.0.0",
-    "@tauri-apps/plugin-shell": "^2.0.0"
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-shell": "^2.6.0"
   },
   "lint-staged": {
     "*.{js,jsx,mjs,cjs}": [
