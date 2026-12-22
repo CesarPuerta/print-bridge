@@ -43,7 +43,7 @@ anyhow = "1"
 thiserror = "1"
 log = "0.4"
 env_logger = "0.11"
-dirs = "5"
+dirs = "7"
 uuid = { version = "1", features = ["v4"] }
 tauri-plugin-single-instance = "2"
 rust_socketio = { version = "0.6.0", default-features = false, features = ["async"] }
